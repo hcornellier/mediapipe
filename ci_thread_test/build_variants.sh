@@ -47,9 +47,15 @@ case "$os" in
       if [ "${avail_d:-0}" -gt "${avail_c:-0}" ]; then broot="D:/b"; fi
     fi
     echo "Windows BAZEL_SH=$BAZEL_SH BAZEL_VC=${BAZEL_VC:-unset} output_user_root=$broot opencv=$win_opencv"
+    stub_swift="$out/swift_stub"
+    mkdir -p "$stub_swift"
+    echo "# Empty stub so rules_swift does not fail on Windows without swiftc.exe" > "$stub_swift/BUILD"
+    echo 'workspace(name = "build_bazel_rules_swift_local_config")' > "$stub_swift/WORKSPACE"
+    win_stub_swift="$(cygpath -m "$stub_swift")"
     startup_flags+=("--output_user_root=$broot")
     platform_flags+=(
       "--override_repository=windows_opencv=$win_opencv"
+      "--override_repository=rules_swift~~non_module_deps~build_bazel_rules_swift_local_config=$win_stub_swift"
       "--copt=/bigobj"
     )
     ;;
@@ -70,7 +76,7 @@ status=0
 build() {
   local variant="$1"
   echo "::group::build $variant"
-  bazel "${startup_flags[@]}" build -c opt -k --define MEDIAPIPE_DISABLE_GPU=1 \
+  bazel ${startup_flags[@]+"${startup_flags[@]}"} build -c opt -k --define MEDIAPIPE_DISABLE_GPU=1 \
     --jobs="$cpus" "${platform_flags[@]}" "${targets[@]}" \
     > "$out/build-$variant.log" 2>&1
   local code=$?

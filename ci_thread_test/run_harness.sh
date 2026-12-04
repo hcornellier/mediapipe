@@ -108,7 +108,7 @@ run_set() {
         local lib
         lib="$(find_lib "$variant" "$family")"
         [ -n "$lib" ] || continue
-        result="$("${prefix_cmd[@]}" "$harness" "$task" "$(winpath "$lib")" "${extra[@]}" 2> "$work/stderr.txt")"
+        result="$(${prefix_cmd[@]+"${prefix_cmd[@]}"} "$harness" "$task" "$(winpath "$lib")" "${extra[@]}" 2> "$work/stderr.txt")"
         if [ $? -ne 0 ]; then
           echo "FAILED: cpus=$cpus $task $variant"; tail -10 "$work/stderr.txt"; status=1; continue
         fi
