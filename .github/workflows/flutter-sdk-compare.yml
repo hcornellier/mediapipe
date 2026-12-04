@@ -1,0 +1,73 @@
+# Test-only workflow, not part of any upstream change.
+#
+# Downloads baseline and patched MediaPipe Tasks C libraries built by
+# thread-default-test.yml in this repository, wires them into Flutter MediaPipe
+# via family_runtimes.dart + asset_source, and runs the Dart test suites for
+# vision, text, and audio side-by-side to verify zero behavioral regressions.
+name: Flutter SDK A/B compare
+
+permissions:
+  contents: read
+  actions: read
+
+on:
+  push:
+    branches: ['thread-test/flutter-sdk']
+  workflow_dispatch:
+
+concurrency:
+  group: flutter-sdk-compare-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  sdk-compare:
+    name: Flutter SDK (${{ matrix.label }}) / ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: v1.2.3
+            os: ubuntu-24.04
+            run_id: '47420685913'
+            artifact: thread-default-ubuntu-24.04
+            fm_repo: hcornellier/flutter-mediapipe
+            fm_ref: feat/v0.5.1
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: mp
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ${{ matrix.fm_repo }}
+          ref: ${{ matrix.fm_ref }}
+          path: fm
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: '3.50.0'
+          channel: stable
+          cache: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ${{ matrix.artifact }}
+          run-id: ${{ matrix.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: ${{ runner.temp }}/libs
+      - name: Run Flutter SDK vision, text, and audio suites (baseline vs patched)
+        run: |
+          python3 mp/ci_thread_test/run_flutter_sdk_compare.py \
+            --fm fm \
+            --libs "$RUNNER_TEMP/libs" \
+            --out "$RUNNER_TEMP/sdk-results" \
+            --label "${{ matrix.label }} (${{ matrix.os }})"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: flutter-sdk-${{ matrix.label }}-${{ matrix.os }}
+          path: ${{ runner.temp }}/sdk-results
+          if-no-files-found: warn
