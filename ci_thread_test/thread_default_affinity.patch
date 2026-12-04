@@ -1,0 +1,54 @@
+diff --git a/mediapipe/calculators/tensor/inference_calculator_utils.cc b/mediapipe/calculators/tensor/inference_calculator_utils.cc
+index 25e146b..c079bc7 100644
+--- a/mediapipe/calculators/tensor/inference_calculator_utils.cc
++++ b/mediapipe/calculators/tensor/inference_calculator_utils.cc
+@@ -45,6 +45,10 @@ ABSL_FLAG(int, xnnpack_default_num_threads, 0,
+ #include "mediapipe/util/cpu_util.h"
+ #endif  // !__EMSCRIPTEN__ || __EMSCRIPTEN_PTHREADS__
+ 
++#if defined(__linux__) && !defined(__ANDROID__)
++#include <sched.h>
++#endif  // __linux__ && !__ANDROID__
++
+ namespace mediapipe {
+ namespace {
+ 
+@@ -219,18 +223,34 @@ absl::Status CopyTfLiteTensorToTensor<char>(const TfLiteTensor& tflite_tensor,
+   return absl::OkStatus();
+ }
+ 
++#if !defined(__EMSCRIPTEN__) || defined(__EMSCRIPTEN_PTHREADS__)
++// Number of CPU cores this process may run on. On desktop Linux this honors
++// the affinity mask (taskset, cpusets, `docker --cpuset-cpus`), so that a
++// process restricted to a few cores of a large machine does not start more
++// inference threads than it has cores.
++int NumUsableCpuCores() {
++#if defined(__linux__) && !defined(__ANDROID__)
++  cpu_set_t cpu_set;
++  if (sched_getaffinity(0, sizeof(cpu_set), &cpu_set) == 0) {
++    const int usable = CPU_COUNT(&cpu_set);
++    if (usable > 0) return std::min(usable, NumCPUCores());
++  }
++#endif  // __linux__ && !__ANDROID__
++  return NumCPUCores();
++}
++#endif  // !__EMSCRIPTEN__ || __EMSCRIPTEN_PTHREADS__
++
+ }  // namespace
+ 
+ int GetCpuDefaultNumThreads() {
+-#if defined(MEDIAPIPE_ANDROID) || defined(MEDIAPIPE_IOS) || \
+-    defined(__EMSCRIPTEN_PTHREADS__)
++#if !defined(__EMSCRIPTEN__) || defined(__EMSCRIPTEN_PTHREADS__)
+   constexpr int kMinNumThreadsByDefault = 1;
+   constexpr int kMaxNumThreadsByDefault = 4;
+-  return std::clamp(NumCPUCores() / 2, kMinNumThreadsByDefault,
++  return std::clamp(NumUsableCpuCores() / 2, kMinNumThreadsByDefault,
+                     kMaxNumThreadsByDefault);
+ #else
+   return 1;
+-#endif  // MEDIAPIPE_ANDROID || MEDIAPIPE_IOS || __EMSCRIPTEN_PTHREADS__
++#endif  // !__EMSCRIPTEN__ || __EMSCRIPTEN_PTHREADS__
+ }
+ 
+ int GetXnnpackDefaultNumThreads() {

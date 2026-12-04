@@ -1,0 +1,111 @@
+#!/bin/bash
+# Test-only: builds the five MediaPipe Tasks C libraries three times from this
+# checkout (unpatched, with thread_default.patch, with
+# thread_default_affinity.patch) and copies them to <out>/<variant>/.
+#
+# Usage: build_variants.sh <opencv_prefix> <out>
+set -uo pipefail
+ci="$(cd "$(dirname "$0")" && pwd)"
+repo="$(cd "$ci/.." && pwd)"
+opencv="$1"
+out="$2"
+mkdir -p "$out"
+out="$(cd "$out" && pwd)"
+
+os="$(uname -s)"
+startup_flags=()
+platform_flags=()
+case "$os" in
+  Linux)
+    cpus="$(getconf _NPROCESSORS_ONLN)"
+    platform_flags+=(
+      "--override_repository=linux_opencv=$opencv"
+      "--linkopt=-fuse-ld=lld"
+    )
+    ;;
+  Darwin)
+    cpus="$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu)"
+    platform_flags+=(
+      "--override_repository=macos_opencv=$opencv"
+      "--apple_generate_dsym=false"
+    )
+    ;;
+  MINGW*|MSYS*|CYGWIN*)
+    cpus="${NUMBER_OF_PROCESSORS:-4}"
+    export BAZEL_SH="$(cygpath -m "$(which bash)")"
+    win_opencv="$(cygpath -m "$opencv")"
+    # Short output_user_root prevents Windows MAX_PATH failures during compilation.
+    broot="C:/b"
+    if [ -d /d ]; then
+      avail_c="$(df -k /c | awk 'NR==2{print $4}')"
+      avail_d="$(df -k /d | awk 'NR==2{print $4}')"
+      if [ "${avail_d:-0}" -gt "${avail_c:-0}" ]; then broot="D:/b"; fi
+    fi
+    echo "Windows BAZEL_SH=$BAZEL_SH output_user_root=$broot opencv=$win_opencv"
+    startup_flags+=("--output_user_root=$broot")
+    platform_flags+=(
+      "--override_repository=windows_opencv=$win_opencv"
+      "--copt=/bigobj"
+    )
+    ;;
+  *)
+    echo "unsupported host: $os"; exit 1 ;;
+esac
+
+families="vision text audio decision retrieval"
+targets=()
+for f in $families; do
+  # The documented ":<name>_lib" alias fails with public Bazel 7.7.0: its copy
+  # genrule and the cc_binary both claim the same output. Build the cc_binary itself.
+  targets+=("//mediapipe/tasks/c:mediapipe_tasks_$f")
+done
+
+cd "$repo"
+status=0
+build() {
+  local variant="$1"
+  echo "::group::build $variant"
+  bazel "${startup_flags[@]}" build -c opt -k --define MEDIAPIPE_DISABLE_GPU=1 \
+    --jobs="$cpus" "${platform_flags[@]}" "${targets[@]}" \
+    > "$out/build-$variant.log" 2>&1
+  local code=$?
+  tail -35 "$out/build-$variant.log"
+  echo "bazel exit code for $variant: $code"
+  mkdir -p "$out/$variant"
+  for f in $families; do
+    copied=0
+    for cand in \
+      "bazel-bin/mediapipe/tasks/c/libmediapipe_tasks_${f}.so" \
+      "bazel-bin/mediapipe/tasks/c/libmediapipe_tasks_${f}.dylib" \
+      "bazel-bin/mediapipe/tasks/c/mediapipe_tasks_${f}.dll" \
+      "bazel-bin/mediapipe/tasks/c/libmediapipe_tasks_${f}.dll"; do
+      if [ -f "$cand" ]; then
+        cp -f "$cand" "$out/$variant/"
+        copied=1
+      fi
+    done
+    # On Windows, Bazel sometimes emits cc_binary(linkshared=True) without .dll suffix.
+    if [ "$copied" = 0 ] && [ -f "bazel-bin/mediapipe/tasks/c/mediapipe_tasks_${f}" ]; then
+      case "$os" in
+        MINGW*|MSYS*|CYGWIN*)
+          cp -f "bazel-bin/mediapipe/tasks/c/mediapipe_tasks_${f}" "$out/$variant/mediapipe_tasks_${f}.dll"
+          ;;
+      esac
+    fi
+  done
+  ls -l "$out/$variant" || true
+  if command -v sha256sum >/dev/null 2>&1; then
+    (cd "$out/$variant" && sha256sum ./* 2>/dev/null) || true
+  else
+    (cd "$out/$variant" && shasum -a 256 ./* 2>/dev/null) || true
+  fi
+  if ! ls "$out/$variant"/*mediapipe_tasks_vision.* > /dev/null 2>&1; then status=1; fi
+  echo "::endgroup::"
+}
+
+build baseline
+git apply "$ci/thread_default.patch" && build patched
+git apply -R "$ci/thread_default.patch"
+git apply "$ci/thread_default_affinity.patch" && build patched_affinity
+git apply -R "$ci/thread_default_affinity.patch"
+exit $status
