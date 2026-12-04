@@ -35,22 +35,51 @@ case "$os" in
     ls -l "$prefix"/lib*/libopencv_*.a
     ;;
   MINGW*|MSYS*|CYGWIN*)
-    win_src="$(cygpath -m "$work/opencv")"
-    win_prefix="$(cygpath -m "$prefix")"
+    win_src="$(cygpath -w "$work/opencv")"
+    win_build="$(cygpath -w "$work/build")"
+    win_prefix="$(cygpath -w "$prefix")"
     cpus="${NUMBER_OF_PROCESSORS:-4}"
-    cmake "$win_src" -G "Visual Studio 17 2022" -A x64 \
-      -DCMAKE_INSTALL_PREFIX="$win_prefix" \
-      -DBUILD_SHARED_LIBS=OFF -DBUILD_WITH_STATIC_CRT=OFF \
-      -DBUILD_LIST=imgproc,core -DBUILD_opencv_world=OFF \
-      -DOPENCV_LIB_INSTALL_PATH=lib -DOPENCV_3P_LIB_INSTALL_PATH=lib \
-      -DOPENCV_INCLUDE_INSTALL_PATH=include \
-      -DBUILD_ZLIB=ON -DWITH_ITT=OFF -DWITH_IPP=OFF -DWITH_OPENCL=OFF -DWITH_EIGEN=OFF \
-      -DBUILD_EXAMPLES=OFF -DBUILD_opencv_apps=OFF \
-      -DBUILD_TESTS=OFF -DBUILD_PERF_TESTS=OFF -DBUILD_opencv_ts=OFF \
-      -DBUILD_JAVA=OFF -DBUILD_opencv_python2=OFF -DBUILD_opencv_python3=OFF \
-      > "$work/configure.log" 2>&1 || { tail -40 "$work/configure.log"; exit 1; }
-    cmake --build . --config Release --target INSTALL --parallel "$cpus" \
-      > "$work/build.log" 2>&1 || { tail -40 "$work/build.log"; exit 1; }
+    vswhere="/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
+    vs_dir="$("$vswhere" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | tr -d '\r')"
+    echo "Detected Visual Studio at: $vs_dir"
+    if command -v ninja >/dev/null 2>&1; then
+      echo "Building static OpenCV with Ninja + MSVC"
+      cat > "$work/build_opencv.bat" <<EOF
+@echo off
+call "$vs_dir\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+cmake "$win_src" -B "$win_build" -G Ninja ^
+  -DCMAKE_BUILD_TYPE=Release ^
+  -DCMAKE_POLICY_VERSION_MINIMUM=3.5 ^
+  -DCMAKE_INSTALL_PREFIX="$win_prefix" ^
+  -DBUILD_SHARED_LIBS=OFF -DBUILD_WITH_STATIC_CRT=OFF ^
+  -DBUILD_LIST=imgproc,core -DBUILD_opencv_world=OFF ^
+  -DOPENCV_LIB_INSTALL_PATH=lib -DOPENCV_3P_LIB_INSTALL_PATH=lib ^
+  -DOPENCV_INCLUDE_INSTALL_PATH=include ^
+  -DBUILD_ZLIB=ON -DWITH_ITT=OFF -DWITH_IPP=OFF -DWITH_OPENCL=OFF -DWITH_EIGEN=OFF ^
+  -DBUILD_EXAMPLES=OFF -DBUILD_opencv_apps=OFF ^
+  -DBUILD_TESTS=OFF -DBUILD_PERF_TESTS=OFF -DBUILD_opencv_ts=OFF ^
+  -DBUILD_JAVA=OFF -DBUILD_opencv_python2=OFF -DBUILD_opencv_python3=OFF || exit /b 1
+cmake --build "$win_build" --target install -j $cpus || exit /b 1
+EOF
+    else
+      echo "Building static OpenCV with default Visual Studio generator"
+      cat > "$work/build_opencv.bat" <<EOF
+@echo off
+cmake "$win_src" -B "$win_build" -A x64 ^
+  -DCMAKE_POLICY_VERSION_MINIMUM=3.5 ^
+  -DCMAKE_INSTALL_PREFIX="$win_prefix" ^
+  -DBUILD_SHARED_LIBS=OFF -DBUILD_WITH_STATIC_CRT=OFF ^
+  -DBUILD_LIST=imgproc,core -DBUILD_opencv_world=OFF ^
+  -DOPENCV_LIB_INSTALL_PATH=lib -DOPENCV_3P_LIB_INSTALL_PATH=lib ^
+  -DOPENCV_INCLUDE_INSTALL_PATH=include ^
+  -DBUILD_ZLIB=ON -DWITH_ITT=OFF -DWITH_IPP=OFF -DWITH_OPENCL=OFF -DWITH_EIGEN=OFF ^
+  -DBUILD_EXAMPLES=OFF -DBUILD_opencv_apps=OFF ^
+  -DBUILD_TESTS=OFF -DBUILD_PERF_TESTS=OFF -DBUILD_opencv_ts=OFF ^
+  -DBUILD_JAVA=OFF -DBUILD_opencv_python2=OFF -DBUILD_opencv_python3=OFF || exit /b 1
+cmake --build "$win_build" --config Release --target INSTALL --parallel $cpus || exit /b 1
+EOF
+    fi
+    cmd.exe //c "$(cygpath -w "$work/build_opencv.bat")" > "$work/build.log" 2>&1 || { tail -60 "$work/build.log"; exit 1; }
     cp "$ci/opencv_windows_repo.BUILD" "$prefix/BUILD.bazel"
     echo 'workspace(name = "opencv_override")' > "$prefix/WORKSPACE"
     echo "Installed OpenCV files:"

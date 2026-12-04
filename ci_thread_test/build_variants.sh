@@ -33,6 +33,11 @@ case "$os" in
   MINGW*|MSYS*|CYGWIN*)
     cpus="${NUMBER_OF_PROCESSORS:-4}"
     export BAZEL_SH="$(cygpath -m "$(which bash)")"
+    vswhere="/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
+    vs_dir="$("$vswhere" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | tr -d '\r')"
+    if [ -n "$vs_dir" ]; then
+      export BAZEL_VC="$(cygpath -m "$vs_dir")/VC"
+    fi
     win_opencv="$(cygpath -m "$opencv")"
     # Short output_user_root prevents Windows MAX_PATH failures during compilation.
     broot="C:/b"
@@ -41,7 +46,7 @@ case "$os" in
       avail_d="$(df -k /d | awk 'NR==2{print $4}')"
       if [ "${avail_d:-0}" -gt "${avail_c:-0}" ]; then broot="D:/b"; fi
     fi
-    echo "Windows BAZEL_SH=$BAZEL_SH output_user_root=$broot opencv=$win_opencv"
+    echo "Windows BAZEL_SH=$BAZEL_SH BAZEL_VC=${BAZEL_VC:-unset} output_user_root=$broot opencv=$win_opencv"
     startup_flags+=("--output_user_root=$broot")
     platform_flags+=(
       "--override_repository=windows_opencv=$win_opencv"

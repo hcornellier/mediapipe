@@ -7,6 +7,7 @@
 set -uo pipefail
 ci="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$ci/.." && pwd)"
+mkdir -p "$1"
 out="$(cd "$1" && pwd)"
 work="$out/harness"
 mkdir -p "$work"
