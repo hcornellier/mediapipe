@@ -1,0 +1,22 @@
+diff --git a/mediapipe/calculators/tensor/inference_calculator_utils.cc b/mediapipe/calculators/tensor/inference_calculator_utils.cc
+index 25e146b..0ae9a0f 100644
+--- a/mediapipe/calculators/tensor/inference_calculator_utils.cc
++++ b/mediapipe/calculators/tensor/inference_calculator_utils.cc
+@@ -222,15 +222,14 @@ absl::Status CopyTfLiteTensorToTensor<char>(const TfLiteTensor& tflite_tensor,
+ }  // namespace
+ 
+ int GetCpuDefaultNumThreads() {
+-#if defined(MEDIAPIPE_ANDROID) || defined(MEDIAPIPE_IOS) || \
+-    defined(__EMSCRIPTEN_PTHREADS__)
++#if !defined(__EMSCRIPTEN__) || defined(__EMSCRIPTEN_PTHREADS__)
+   constexpr int kMinNumThreadsByDefault = 1;
+   constexpr int kMaxNumThreadsByDefault = 4;
+   return std::clamp(NumCPUCores() / 2, kMinNumThreadsByDefault,
+                     kMaxNumThreadsByDefault);
+ #else
+   return 1;
+-#endif  // MEDIAPIPE_ANDROID || MEDIAPIPE_IOS || __EMSCRIPTEN_PTHREADS__
++#endif  // !__EMSCRIPTEN__ || __EMSCRIPTEN_PTHREADS__
+ }
+ 
+ int GetXnnpackDefaultNumThreads() {
