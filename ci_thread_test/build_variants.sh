@@ -29,6 +29,12 @@ case "$os" in
       "--override_repository=macos_opencv=$opencv"
       "--apple_generate_dsym=false"
     )
+    if [ "${TARGET_ARCH:-}" = arm64 ]; then
+      platform_flags+=(
+        "--config=darwin_arm64"
+        "--macos_minimum_os=11.0"
+      )
+    fi
     ;;
   MINGW*|MSYS*|CYGWIN*)
     cpus="${NUMBER_OF_PROCESSORS:-4}"

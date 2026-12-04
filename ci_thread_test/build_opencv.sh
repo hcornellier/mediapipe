@@ -19,6 +19,9 @@ case "$os" in
     extra=""
     if [ "$os" = Darwin ]; then
       extra="-DWITH_LAPACK=OFF -DWITH_OPENCL=OFF -DWITH_APPLE_FRAMEWORK=OFF"
+      if [ "${TARGET_ARCH:-}" = arm64 ]; then
+        extra="$extra -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCMAKE_SYSTEM_NAME=Darwin -DCMAKE_SYSTEM_PROCESSOR=arm64 -DCPU_BASELINE=NEON -DCPU_DISPATCH="
+      fi
     fi
     # shellcheck disable=SC2086
     cmake "$work/opencv" \
@@ -33,6 +36,9 @@ case "$os" in
     cp "$ci/opencv_repo.BUILD" "$prefix/BUILD.bazel"
     echo 'workspace(name = "opencv_override")' > "$prefix/WORKSPACE"
     ls -l "$prefix"/lib*/libopencv_*.a
+    if [ "$os" = Darwin ]; then
+      lipo -info "$prefix"/lib*/libopencv_*.a || true
+    fi
     ;;
   MINGW*|MSYS*|CYGWIN*)
     win_src="$(cygpath -w "$work/opencv")"
