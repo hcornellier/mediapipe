@@ -29,7 +29,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-26, macos-15-intel, windows-2025]
+        # This branch iterates on the Windows build only; Linux and macOS
+        # Intel already passed on thread-test/master (run 47429280406).
+        os: [windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 330
     steps:

@@ -56,7 +56,17 @@ case "$os" in
     platform_flags+=(
       "--override_repository=windows_opencv=$win_opencv"
       "--override_repository=rules_swift~~non_module_deps~build_bazel_rules_swift_local_config=$win_stub_swift"
-      "--copt=/bigobj"
+      # MSVC options are written with a leading '-' so that Git Bash does not
+      # rewrite them as paths ("/bigobj" became "C:/Program Files/Git/bigobj").
+      "--copt=-bigobj"
+      # protobuf refuses MSVC under Bazel without this.
+      "--define=protobuf_allow_msvc=true"
+      # pthreadpool's C sources need C11 atomics and C11 <threads.h>.
+      '--per_file_copt=.*pthreadpool.*\.c$@-std:c11,-experimental:c11atomics'
+      # resource_util_windows.cc calls absl::StrCat without including its header.
+      '--per_file_copt=.*resource_util_windows\.cc$@-FIabsl/strings/str_cat.h'
+      # audio_decoder.cc reads GCC/Clang byte-order macros that MSVC lacks.
+      '--per_file_copt=.*semantic_retriever/audio_decoder\.cc$@-D__BYTE_ORDER__=1234,-D__ORDER_LITTLE_ENDIAN__=1234'
     )
     ;;
   *)
@@ -115,6 +125,11 @@ build() {
 }
 
 build baseline
+if [ "$status" != 0 ]; then
+  echo "baseline build produced no vision library; skipping the patched builds"
+  grep -a -E "error C[0-9]+|fatal error|error LNK[0-9]+" "$out/build-baseline.log" | cut -c1-300 | sort | uniq -c | sort -rn | head -40
+  exit 1
+fi
 git apply "$ci/thread_default.patch" && build patched
 git apply -R "$ci/thread_default.patch"
 git apply "$ci/thread_default_affinity.patch" && build patched_affinity
