@@ -124,7 +124,7 @@ run_set() {
   done
 }
 
-run_set all 3 40
+run_set all "${THREAD_TEST_REPS:-3}" "${THREAD_TEST_ITERS:-40}"
 if [ "$os" = Linux ]; then
   run_set 0 2 30
   run_set 0,1 2 30
